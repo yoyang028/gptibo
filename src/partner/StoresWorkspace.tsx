@@ -151,6 +151,8 @@ const labels: Record<string, string> = {
   closed: '已关闭',
 }
 
+const ALL_STORES = 'all'
+
 export function StoresWorkspace({
   prefix = '/api/partner',
   readOnly = false,
@@ -163,10 +165,12 @@ export function StoresWorkspace({
   ownerSettings,
   owner = false,
   selectedStoreId,
+  defaultAllStores = false,
   onStoreChange,
   onOrder,
 }: {
   selectedStoreId?: string
+  defaultAllStores?: boolean
   onStoreChange?: (id: string) => void
   onOrder?: (id: string, storeId: string) => void
   prefix?: string
@@ -190,6 +194,7 @@ export function StoresWorkspace({
     revision + parentRevision,
   )
   const [selected, setLocalSelected] = useState('')
+  const [allStores, setAllStores] = useState(defaultAllStores)
   const [editor, setEditor] = useState<Shop | 'new' | null>(null)
   const [coupon, setCoupon] = useState<Coupon | 'new' | null>(null)
   const [tab, setTab] = useState('overview')
@@ -212,7 +217,11 @@ export function StoresWorkspace({
   const [note, setNote] = useState('')
   const monthlyFee = domainResource.data?.monthlyFeeCents ?? 0
   const data = resource.data
-  const setSelected = (id: string) => { setLocalSelected(id); onStoreChange?.(id) }
+  const setSelected = (id: string) => {
+    setLocalSelected(id)
+    setAllStores(false)
+    onStoreChange?.(id)
+  }
   const shop = data?.stores.find((s) => s.id === (selectedStoreId ?? selected)) ?? data?.stores[0]
   const storefrontPath = (slug: string) => owner ? slug ? '/s/' + slug : '/' : partnerStorefrontPath(slug)
   const storefrontUrl = (store: Shop) => store.storefront_url || (data?.referralOrigin || location.origin) + storefrontPath(store.slug)
@@ -291,20 +300,24 @@ export function StoresWorkspace({
         </p>
       </div>
     )
+  const allowAllStores = owner && (tab === 'overview' || tab === 'orders')
+  const showAllStores = allowAllStores && allStores
+  const overviewStores = owner && !allStores && shop ? [shop] : data.stores
+  const orderStore = allStores ? undefined : shop?.id
   const storeContext = shop && (
     <div className="store-context">
       <WorkspaceSelect
         label={owner ? '当前店铺' : '选择商店'}
-        value={shop.id}
-        onValueChange={setSelected}
+        value={showAllStores ? ALL_STORES : shop.id}
+        onValueChange={id => allowAllStores && id === ALL_STORES ? setAllStores(true) : setSelected(id)}
         disabled={busy}
-        options={data.stores.map((s) => ({
-          value: s.id,
-          label: s.name,
-        }))}
-      />{' '}
+        options={[
+          ...(allowAllStores ? [{ value: ALL_STORES, label: '全部店铺' }] : []),
+          ...data.stores.map(s => ({ value: s.id, label: s.name })),
+        ]}
+      />
       <div className="store-current">
-        <div>
+        {showAllStores ? <div><strong>{data.stores.length} 家直营店铺</strong></div> : <div>
           <strong>{shop.name}</strong>
           <a
             href={storefrontUrl(shop)}
@@ -315,17 +328,12 @@ export function StoresWorkspace({
             {storefrontUrl(shop)}{' '}
             <ArrowUpRight size={14} />
           </a>
-        </div>
+        </div>}
         <div>
-          <CopyButton
-            value={storefrontUrl(shop)}
-            label={owner ? '复制店铺链接' : '复制推广链接'}
-          />
-          {!readOnly && (
-            <Button variant="outline" onClick={() => setEditor(shop)}>
-              编辑商店
-            </Button>
-          )}
+          {!showAllStores && <>
+            <CopyButton value={storefrontUrl(shop)} label={owner ? '复制店铺链接' : '复制推广链接'} />
+            {!readOnly && <Button variant="outline" onClick={() => setEditor(shop)}>编辑商店</Button>}
+          </>}
           {owner && data.capabilities?.bulkSettings && <StoreBulkSettings stores={data.stores} onSaved={reload} />}
         </div>
       </div>
@@ -337,7 +345,14 @@ export function StoresWorkspace({
     label: '商店订单',
     content: shop && <>
       {partnerStoreContext}
-      <StoreOrderList key={shop.id} prefix={prefix} shop={shop.id} revision={revision + parentRevision} onOrder={onOrder} />
+      <StoreOrderList
+        key={orderStore ?? ALL_STORES}
+        prefix={prefix}
+        shop={orderStore}
+        stores={data.stores}
+        revision={revision + parentRevision}
+        onOrder={onOrder}
+      />
     </>,
   }
   const ownerOffers: Offer[] = owner && shop ? data.prices.filter(price => price.store_id === shop.id).map(price => ({
@@ -398,7 +413,7 @@ export function StoresWorkspace({
               label: '商店概览',
               content: (
                 <div className="store-overview">
-                  <div className="store-overview-summary">
+                  {(!owner || allStores) && <div className="store-overview-summary">
                     <div>
                       <span>营业中的商店</span>
                       <strong>
@@ -423,8 +438,8 @@ export function StoresWorkspace({
                         )}
                       </strong>
                     </div>
-                  </div>
-                  {data.stores.map((s) => (
+                  </div>}
+                  {overviewStores.map((s) => (
                     <article className="store-overview-row" key={s.id}>
                       <div className="store-overview-icon">
                         <Store size={21} />
@@ -1555,9 +1570,10 @@ const storeOrderLabels: Record<string, string> = {
   pending: '待付款', session: '待提交', processing: '处理中', success: '已完成', failed: '需处理', cancelled: '已关闭',
 }
 
-function StoreOrderList({ prefix, shop, revision, onOrder }: {
+function StoreOrderList({ prefix, shop, stores, revision, onOrder }: {
   prefix: string
-  shop: string
+  shop?: string
+  stores: Shop[]
   revision: number
   onOrder?: (id: string, storeId: string) => void
 }) {
@@ -1565,6 +1581,7 @@ function StoreOrderList({ prefix, shop, revision, onOrder }: {
   const { data, error, loading } = useResource<{
     rows: {
       id: string
+      owner_store_id?: string
       plan_name: string
       price_cents: number
       discount_cents: number
@@ -1580,9 +1597,10 @@ function StoreOrderList({ prefix, shop, revision, onOrder }: {
     }[]
     total: number
   }>(
-    prefix + '/orders?store=' + encodeURIComponent(shop) + '&page=' + page,
+    `${prefix}/orders?page=${page}${shop ? '&store=' + encodeURIComponent(shop) : ''}`,
     revision,
   )
+  const storeNames = !shop ? new Map(stores.map(store => [store.id, store.name])) : undefined
   return (
     <div className="store-order-list">
       {error && <p className="stores-error" role="alert">{error}</p>}
@@ -1590,7 +1608,7 @@ function StoreOrderList({ prefix, shop, revision, onOrder }: {
       {data && (
         <>
           <p className="stores-help">共 {data.total} 笔订单 · 差价收益按当前订单与退款状态核算</p>
-          {!data.total && <p className="stores-empty">当前店铺暂无订单。</p>}
+          {!data.total && <p className="stores-empty">{shop ? '当前店铺暂无订单。' : '直营店铺暂无订单。'}</p>}
           {data.total > 0 && (
             <>
               <div className="admin-table-scroll">
@@ -1598,6 +1616,7 @@ function StoreOrderList({ prefix, shop, revision, onOrder }: {
                   <TableHeader>
                     <TableRow>
                       <TableHead>订单</TableHead>
+                      {storeNames && <TableHead>所属店铺</TableHead>}
                       <TableHead>套餐</TableHead>
                       <TableHead>成交价</TableHead>
                       <TableHead>优惠</TableHead>
@@ -1607,17 +1626,19 @@ function StoreOrderList({ prefix, shop, revision, onOrder }: {
                   </TableHeader>
                   <TableBody>
                     {data.rows.map(order => {
+                      const storeId = shop ?? order.owner_store_id
                       const discount = order.coupon_code || (order.coupon_cents ? '优惠码' : order.newcomer_cents ? '受邀新人优惠' : order.reward_cents ? '邀新返券' : '优惠')
                       const refund = order.refund_cents ?? 0
                       const status = refund > 0 && refund >= order.price_cents ? '已退款' : storeOrderLabels[order.status] ?? order.status
                       return (
                         <TableRow key={order.id}>
                           <TableCell>
-                            {onOrder ? <>
-                              <button type="button" className="admin-order-id" title={order.id} onClick={() => onOrder(order.id, shop)}>{order.id}</button>
+                            {onOrder && storeId ? <>
+                              <button type="button" className="admin-order-id" title={order.id} onClick={() => onOrder(order.id, storeId)}>{order.id}</button>
                               <small>{date(order.created_at)}</small>
                             </> : order.id}
                           </TableCell>
+                          {storeNames && <TableCell>{storeNames.get(storeId ?? '') ?? '直营店铺'}</TableCell>}
                           <TableCell>{order.plan_name}</TableCell>
                           <TableCell className="admin-numeric">
                             {money(order.price_cents)}

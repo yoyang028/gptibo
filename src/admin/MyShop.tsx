@@ -5,9 +5,10 @@ import '@/partner/partner.css'
 import '@/partner/workspace.css'
 import '@/components/shop-products.css'
 
-export default function MyShop({ revision, storeId, onStoreChange, onOrder, onSaved }: {
+export default function MyShop({ revision, storeId, defaultAllStores, onStoreChange, onOrder, onSaved }: {
   revision: number
   storeId: string
+  defaultAllStores: boolean
   onStoreChange: (id: string) => void
   onOrder: (id: string, storeId: string) => void
   onSaved: () => void
@@ -17,6 +18,7 @@ export default function MyShop({ revision, storeId, onStoreChange, onOrder, onSa
       <StoresWorkspace
         owner
         selectedStoreId={storeId}
+        defaultAllStores={defaultAllStores}
         onStoreChange={onStoreChange}
         onOrder={onOrder}
         prefix="/api/admin/my-shop"

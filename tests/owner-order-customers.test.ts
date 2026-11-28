@@ -151,6 +151,12 @@ test('store order rows and overview use the same scoped totals, coupon snapshot 
   assert.deepEqual([offer.id, offer.price_cents, offer.newcomer_cents, offer.discount_cents, offer.refund_cents, offer.profit_cents], [planet, 9500, 500, 500, 200, 1800])
   assert.equal((await json(f, route + 'store-2')).total, 0)
   assert.equal((await f.request(route + 'store-3', undefined, agent.cookie)).status, 401)
+  const overview = await json(f, '/api/admin/my-shop/orders?page=1')
+  assert.equal(overview.total, 4)
+  assert.deepEqual(new Map(overview.rows.map((row: any) => [row.id, row.owner_store_id])), new Map([
+    [regular, 'platform'], [held, 'platform'], [unpaid, 'platform'], [planet, 'store-3'],
+  ]))
+  assert.equal((await f.request('/api/admin/my-shop/orders?page=1', undefined, agent.cookie)).status, 401)
   const { stores } = await json(f, '/api/admin/my-shop/stores')
   assert.deepEqual(stores.map((store: any) => [store.id, store.order_count, store.earned_cents]), [
     ['platform', 3, 4225], ['store-3', 1, 1800], ['store-2', 0, 0],
