@@ -28,7 +28,18 @@
 .dark .invitation-campaign-benefit { color: #9bcbff; }
 .member-invitation-campaign .invitation-campaign-copy p { margin: 3px 0 0; color: var(--muted-foreground); font-size: 12px; line-height: 1.7; }
 .invitation-campaign-copy p span { display: inline-block; max-width: 100%; }
-.member-invitation-campaign:hover .invitation-campaign-action { background: var(--muted); }
+.member-invitation-campaign .invitation-campaign-action {
+  border-color: #c4d8ee;
+  background: #e5eef9;
+  color: #255889;
+}
+.member-invitation-campaign:hover .invitation-campaign-action { background: #dce9f8; }
+.dark .member-invitation-campaign .invitation-campaign-action {
+  border-color: #35495d;
+  background: #202c39;
+  color: #b8d3ef;
+}
+.dark .member-invitation-campaign:hover .invitation-campaign-action { background: #293b4b; }
 .member-invitation-campaign:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
 
 .member-invitation-notice {
