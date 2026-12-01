@@ -67,7 +67,7 @@ export function MemberAuthForm({ onAuthenticated }: { onAuthenticated: () => voi
       <label htmlFor="member-otp">邮箱验证码</label>
       <Input id="member-otp" aria-describedby="member-otp-help" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" minLength={6} maxLength={6} required value={otp} onChange={e => setOtp(e.target.value.replace(/\D/g, ''))} disabled={busy} placeholder="6 位数字验证码" />
       <small id="member-otp-help">
-        {mode === 'verify' && <>没收到验证码？请查看邮箱的垃圾邮件文件夹。<br /></>}
+        {mode === 'verify' && <>没收到验证码？请在垃圾邮件中找一找<br /></>}
         请使用最新验证码。每个验证码只能使用一次。
       </small>
     </>}
