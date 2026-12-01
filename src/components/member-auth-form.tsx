@@ -32,7 +32,7 @@ export function MemberAuthForm({ onAuthenticated }: { onAuthenticated: () => voi
   async function sendCode(reset: boolean) {
     await api(reset ? '/api/member/auth/email-otp/request-password-reset' : '/api/member/auth/email-otp/send-verification-otp', reset ? { email } : { email, type: 'email-verification' })
     setCooldown(60); setOtp(''); setMode(reset ? 'reset' : 'verify')
-    setMessage(reset ? '如果该邮箱已注册，将收到 6 位验证码，10 分钟内有效。' : '验证码已发送，请输入邮件中的 6 位数字，10 分钟内有效。未收到时请检查垃圾邮件。')
+    setMessage(reset ? '如果该邮箱已注册，将收到 6 位验证码，10 分钟内有效。' : '验证码已发送，请输入邮件中的 6 位数字，10 分钟内有效。')
   }
   async function submit() {
     if (busy) return
@@ -42,7 +42,7 @@ export function MemberAuthForm({ onAuthenticated }: { onAuthenticated: () => voi
       else if (mode === 'register') {
         await api('/api/member/auth/sign-up/email', { email, password })
         setPassword(''); setMode('verify'); setCooldown(60)
-        setMessage('请在此输入邮件中的 6 位验证码，10 分钟内有效。未收到时请检查垃圾邮件。')
+        setMessage('请输入邮件中的 6 位验证码，10 分钟内有效。')
       } else if (mode === 'verify') { await api('/api/member/auth/email-otp/verify-email', { email, otp }); setOtp(''); onAuthenticated() }
       else if (mode === 'forgot') await sendCode(true)
       else {
@@ -63,7 +63,14 @@ export function MemberAuthForm({ onAuthenticated }: { onAuthenticated: () => voi
     {error && <p className="member-error" role="alert">{error}</p>}
     {message && <p className="member-notice" role="status">{message}</p>}
     {mode !== 'reset-link' && <><label htmlFor="member-email">邮箱</label><Input id="member-email" type="email" autoComplete="email" required maxLength={254} value={email} onChange={e => setEmail(e.target.value)} readOnly={verifying} disabled={busy} /></>}
-    {verifying && <><label htmlFor="member-otp">邮箱验证码</label><Input id="member-otp" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" minLength={6} maxLength={6} required value={otp} onChange={e => setOtp(e.target.value.replace(/\D/g, ''))} disabled={busy} placeholder="6 位数字验证码" /><small>请使用最新验证码；验证码只能使用一次。</small></>}
+    {verifying && <>
+      <label htmlFor="member-otp">邮箱验证码</label>
+      <Input id="member-otp" aria-describedby="member-otp-help" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" minLength={6} maxLength={6} required value={otp} onChange={e => setOtp(e.target.value.replace(/\D/g, ''))} disabled={busy} placeholder="6 位数字验证码" />
+      <small id="member-otp-help">
+        {mode === 'verify' && <>没收到验证码？请查看邮箱的垃圾邮件文件夹。<br /></>}
+        请使用最新验证码。每个验证码只能使用一次。
+      </small>
+    </>}
     {!['forgot', 'verify'].includes(mode) && <><label htmlFor="member-password">{mode.startsWith('reset') ? '新密码' : '密码'}</label><Input id="member-password" type="password" minLength={mode === 'login' ? 1 : 10} maxLength={128} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} required value={password} onChange={e => setPassword(e.target.value)} disabled={busy} />{mode !== 'login' && <small>至少 10 个字符，建议混合字母、数字和符号。</small>}</>}
     <Button type="submit" disabled={busy}>{busy ? '正在处理…' : actions[mode]}</Button>
     {(verifying || mode === 'login' || mode === 'register') && <Button type="button" variant="outline" disabled={busy || cooldown > 0} onClick={() => void resend()}>{cooldown ? `${cooldown} 秒后可重发` : verifying ? '重新发送验证码' : '验证已有邮箱'}</Button>}
