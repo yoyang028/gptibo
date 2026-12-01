@@ -6,7 +6,6 @@
 }
 
 .member-invitation-campaign {
-  --invitation-blue: #075cba;
   display: flex;
   flex: 0 1 416px;
   align-items: center;
@@ -25,18 +24,18 @@
 
 .invitation-campaign-copy { flex: 1; min-width: 0; }
 .invitation-campaign-copy h2 { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.4; }
-.invitation-campaign-benefit { color: var(--invitation-blue); white-space: nowrap; }
+.invitation-campaign-benefit { color: #075cba; white-space: nowrap; }
 .dark .invitation-campaign-benefit { color: #9bcbff; }
 .member-invitation-campaign .invitation-campaign-copy p { margin: 3px 0 0; color: var(--muted-foreground); font-size: 12px; line-height: 1.7; }
 .invitation-campaign-copy p span { display: inline-block; max-width: 100%; }
 .member-invitation-campaign .invitation-campaign-action {
-  border-color: var(--invitation-blue);
-  background: var(--invitation-blue);
+  border-color: #2868b6;
+  background: #2868b6;
   color: #fff;
 }
 .member-invitation-campaign:hover .invitation-campaign-action {
-  border-color: #064f9f;
-  background: #064f9f;
+  border-color: #225da5;
+  background: #225da5;
 }
 .member-invitation-campaign:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
 
