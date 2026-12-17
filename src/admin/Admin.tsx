@@ -70,7 +70,7 @@ function currentAdminRoute() {
   const route = readAdminRoute(location.search)
   return views.some(item => item.id === route.view) ? route : readAdminRoute('')
 }
-type Session = { membershipEnabled?: boolean; membershipStores?: { id: string; name: string }[]; ownerStores?: AdminStoreOption[]; authenticated: boolean; configured: boolean; mailReady: boolean; username?: string }
+type Session = { membershipEnabled?: boolean; membershipStores?: { id: string; name: string }[]; ownerStores?: AdminStoreOption[]; authenticated: boolean; configured: boolean; mailReady: boolean; username?: string; rememberDays?: number; remembered?: boolean }
 type AdminOrder = ServerOrder & { ownerStoreName?: string }
 type Overview = { stats: { total: number; pending: number; active: number; completed: number; refund_amount: number; paid_amount: number }; interest: { total: number }; recent: AdminOrder[] }
 type Detail = { order: AdminOrder & { platformStatus: PlatformOrderStatus | null; rechargeCredential?: RechargeCredential }; events: { id: string; actor: string; action: string; note: string; to_status: string; created_at: number }[] }
@@ -268,6 +268,22 @@ export default function Admin() {
   const shopName = shopIdentity?.shop.brandName || '商店'
   const storefrontUrl = shopIdentity?.storefront_url || '/'
   const workspaceOpen = session?.authenticated && !accessRequired
+  useEffect(() => {
+    if (!workspaceOpen || !session?.remembered) return
+    // A tab can stay in the foreground for days without a visibility change.
+    let lastCheck = Date.now()
+    const checkOnActivity = (event: Event) => {
+      if (!event.isTrusted || document.hidden || Date.now() - lastCheck < 3600000) return
+      lastCheck = Date.now()
+      void checkSession()
+    }
+    document.addEventListener('pointerdown', checkOnActivity)
+    document.addEventListener('keydown', checkOnActivity)
+    return () => {
+      document.removeEventListener('pointerdown', checkOnActivity)
+      document.removeEventListener('keydown', checkOnActivity)
+    }
+  }, [workspaceOpen, session?.remembered, checkSession])
   const pageTitle = workspaceOpen ? ADMIN_TITLE : `${shopName} · ${ADMIN_TITLE}`
   const favicon = workspaceOpen ? '/favicon.svg' : shopIdentity?.shop.logo || '/favicon.svg'
   useEffect(() => {
@@ -288,15 +304,26 @@ export default function Admin() {
       setChallenge({ id: result.challenge, username: requestedUsername }); setMailNotice(result.message); setCooldown(result.retryAfter)
     } catch (e) { setSessionError(errorMessage(e)) } finally { setSending(false) }
   }
-  async function login() {
+  async function login(rememberBrowser: boolean) {
     if (!loginHuman.ready || busy || sending || !challenge || challenge.username !== username.trim()) return
     setBusy(true); setSessionError('')
-    try { await api('/api/admin/login', { username: username.trim(), code, emailCode, challenge: challenge.id, ...loginHuman.consume() }); setCode(''); setEmailCode(''); setChallenge(undefined); setMailNotice(''); await checkSession() } catch (e) { setSessionError(errorMessage(e)) } finally { setBusy(false) }
+    try {
+      await api('/api/admin/login', {
+        username: username.trim(), code, emailCode, challenge: challenge.id,
+        ...(rememberBrowser ? { rememberBrowser: true } : {}),
+        ...loginHuman.consume(),
+      })
+      setCode(''); setEmailCode(''); setChallenge(undefined); setMailNotice('')
+      await checkSession()
+    } catch (e) { setSessionError(errorMessage(e)) } finally { setBusy(false) }
   }
   async function logout() { setBusy(true); try { await api('/api/admin/logout', {}); clearSession(); setUsername(''); setCode(''); setEmailCode(''); setChallenge(undefined); setMailNotice(''); setDetail(undefined) } catch (e) { setSessionError(errorMessage(e)) } finally { setBusy(false) } }
   if (accessRequired) return <main className="admin-login"><div className="admin-login-box"><div className="admin-brand"><ShopBrand platform name={shopName} logo={shopIdentity?.shop.logo} /><span>管理后台</span></div><ShieldCheck className="admin-login-icon" size={30} /><h1>重新进行安全验证</h1><p>点击下方按钮，先退出旧的 Cloudflare 安全验证会话，再使用授权管理员邮箱重新验证。</p><Button onClick={() => void reauthenticate()} disabled={restartingAccess}>{restartingAccess ? '正在重置安全验证…' : '前往安全验证'}</Button>{accessError && <><p role="alert">{accessError}</p><a href="/cdn-cgi/access/logout">手动退出安全验证</a></>}<small>完成验证前，已暂停后台请求。</small></div></main>
   if (!session && !sessionError) return <WorkspaceBoot />
-  if (!session?.authenticated) return <main className="admin-login"><a className="admin-back" href="/"><ArrowLeft size={15} />返回商店</a><div className="admin-login-box"><div className="admin-brand"><ShopBrand platform name={shopName} logo={shopIdentity?.shop.logo} /><span>管理后台</span></div><ShieldCheck className="admin-login-icon" size={30} /><h1>登录工作台</h1><p>管理商品、查看订单，跟进每一次服务。</p><Feedback error={sessionError} />{!session ? sessionError ? <Button variant="outline" onClick={() => void checkSession()}>重新连接</Button> : <Feedback loading /> : !session.configured ? <div className="admin-setup"><h2>等待管理员初始化</h2><p>后台已部署，尚未设置登录身份。请在项目终端运行 <code>npm run admin:setup</code> 配置管理员账号与验证器。</p><Button variant="outline" onClick={() => void checkSession()}>已配置，重新检查</Button></div> : <form onSubmit={e => { e.preventDefault(); void login() }}>
+  if (!session?.authenticated) return <main className="admin-login"><a className="admin-back" href="/"><ArrowLeft size={15} />返回商店</a><div className="admin-login-box"><div className="admin-brand"><ShopBrand platform name={shopName} logo={shopIdentity?.shop.logo} /><span>管理后台</span></div><ShieldCheck className="admin-login-icon" size={30} /><h1>登录工作台</h1><p>管理商品、查看订单，跟进每一次服务。</p><Feedback error={sessionError} />{!session ? sessionError ? <Button variant="outline" onClick={() => void checkSession()}>重新连接</Button> : <Feedback loading /> : !session.configured ? <div className="admin-setup"><h2>等待管理员初始化</h2><p>后台已部署，尚未设置登录身份。请在项目终端运行 <code>npm run admin:setup</code> 配置管理员账号与验证器。</p><Button variant="outline" onClick={() => void checkSession()}>已配置，重新检查</Button></div> : <form onSubmit={e => {
+      e.preventDefault()
+      void login(new FormData(e.currentTarget).has('rememberBrowser'))
+    }}>
       <label htmlFor="admin-username">用户名</label>
       <Input id="admin-username" autoComplete="username" placeholder="请输入管理员用户名" value={username} onChange={e => { setUsername(e.target.value); setChallenge(undefined); setEmailCode(''); setMailNotice('') }} disabled={busy || sending} required maxLength={80} />
       {sendHuman.widget}
@@ -309,6 +336,13 @@ export default function Admin() {
       <Input id="admin-code" inputMode="numeric" autoComplete="off" placeholder="6 位验证器验证码" value={code} onChange={e => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} disabled={busy || sending} required pattern="[0-9]{6}" minLength={6} maxLength={6} aria-describedby="admin-code-help" />
       <p id="admin-code-help" className="admin-code-help">打开已绑定的验证器，输入当前验证码。</p>
       {challenge && loginHuman.widget}
+      {session.rememberDays && <div className="admin-remember">
+        <label>
+          <input type="checkbox" name="rememberBrowser" autoComplete="off" aria-describedby="admin-remember-help" disabled={busy} />
+          在此浏览器保持登录
+        </label>
+        <p id="admin-remember-help" className="admin-code-help">仅在私人设备上勾选。连续 {session.rememberDays} 天未使用后台需重新登录。</p>
+      </div>}
       <Button type="submit" disabled={!loginHuman.ready || busy || sending || !session.mailReady || !username.trim() || !challenge || challenge.username !== username.trim() || emailCode.length !== 6 || code.length !== 6}>{busy ? '正在登录…' : '登录后台'}</Button>
     </form>}<small>仅授权管理员可访问</small></div></main>
   const current = views.find(v => v.id === view)!

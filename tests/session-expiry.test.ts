@@ -4,8 +4,86 @@ import { customerFixture } from './customer-fixture.ts'
 import { seedAdminEmailCode } from './admin-email-fixture.ts'
 import { hash } from '../worker/platform.ts'
 import { totpCode } from '../worker/totp.ts'
+import worker from '../worker/index.ts'
 
 const THREE_DAYS_MS = 72 * 60 * 60 * 1000
+const DAY = 24 * 60 * 60 * 1000
+
+test('admin remembers only an opted-in browser and renews its session on later visits', async t => {
+  let now = Date.now()
+  t.mock.method(Date, 'now', () => now)
+  const s = await customerFixture()
+  t.after(() => s.db.close())
+  now += 30_000
+  const response = await s.request('/api/admin/login', {
+    username: s.env.ADMIN_USERNAME, rememberBrowser: true, code: await totpCode(s.env.ADMIN_TOTP_SECRET!),
+    ...await seedAdminEmailCode(s.db, s.env),
+  })
+  assert.equal(response.status, 200)
+  const header = response.headers.get('Set-Cookie')!
+  assert.match(header, /^__Host-ymx_admin=[a-f0-9]{64}; Path=\/; HttpOnly; SameSite=Strict; Max-Age=2592000; Secure$/)
+  const cookie = header.split(';')[0]
+  const tokenHash = await hash(cookie.split('=')[1])
+  const expiry = () => s.db.prepare('SELECT expires_at FROM admin_sessions WHERE token_hash=?').get(tokenHash)?.expires_at
+  const visit = () => s.request('/api/admin/session', undefined, cookie)
+  assert.equal(expiry(), now + 30 * DAY)
+  assert.equal((await (await s.request('/api/admin/session')).json()).authenticated, false)
+  const otherHost = await worker.fetch(new Request('https://other.example.invalid/api/admin/session', { headers: { cookie } }), s.env)
+  assert.equal((await otherHost.json()).authenticated, false)
+  const ordinary = await s.request('/api/admin/session?rememberBrowser=true', undefined, s.admin)
+  assert.equal(ordinary.headers.has('Set-Cookie'), false)
+  assert.equal((await ordinary.json()).remembered, false)
+  now += 4 * DAY
+  assert.equal((await (await s.request('/api/admin/session', undefined, s.admin)).json()).authenticated, false)
+  assert.equal((await s.request('/api/admin/my-shop/stores', undefined, cookie)).status, 200)
+  assert.equal(expiry(), now + 26 * DAY)
+  for (const days of [20, 29, 29]) {
+    now += days * DAY
+    const renewed = await visit()
+    assert.equal((await renewed.json()).remembered, true)
+    assert.equal(renewed.headers.get('Set-Cookie'), header)
+    assert.equal(expiry(), now + 30 * DAY)
+  }
+  const logout = await s.request('/api/admin/logout', {}, cookie)
+  assert.match(logout.headers.get('Set-Cookie')!, /Max-Age=0;/)
+  assert.equal(expiry(), undefined)
+  assert.equal((await (await visit()).json()).authenticated, false)
+})
+
+test('remembered admin access cannot outlive inactivity, changed credentials or explicit logout during renewal', async t => {
+  let now = Date.now()
+  t.mock.method(Date, 'now', () => now)
+  const s = await customerFixture()
+  t.after(() => s.db.close())
+  const login = async () => {
+    now += 30_000
+    const result = await s.request('/api/admin/login', {
+      username: s.env.ADMIN_USERNAME, rememberBrowser: true, code: await totpCode(s.env.ADMIN_TOTP_SECRET!),
+      ...await seedAdminEmailCode(s.db, s.env),
+    })
+    assert.equal(result.status, 200)
+    return result.headers.get('Set-Cookie')!.split(';')[0]
+  }
+  const checkRejected = async (cookie: string) => {
+    const session = await s.request('/api/admin/session', undefined, cookie)
+    assert.equal((await session.json()).authenticated, false)
+    assert.equal(session.headers.has('Set-Cookie'), false)
+    assert.equal((await s.request('/api/admin/my-shop/stores', undefined, cookie)).status, 401)
+  }
+  const expired = await login()
+  now += 30 * DAY
+  await checkRejected(expired)
+  const rotated = await login()
+  s.env.ADMIN_EMAIL = 'changed@example.invalid'
+  await checkRejected(rotated)
+  const revoked = await login()
+  const prepare = s.env.INTEREST_DB.prepare
+  s.env.INTEREST_DB.prepare = sql => {
+    if (sql.startsWith('UPDATE admin_sessions SET expires_at=')) s.db.exec('DELETE FROM admin_sessions')
+    return prepare(sql)
+  }
+  await checkRejected(revoked)
+})
 const roles = [
   { name: 'admin', table: 'admin_sessions', session: '/api/admin/session', logout: '/api/admin/logout' },
   { name: 'partner', table: 'partner_sessions', session: '/api/partner/auth/session', logout: '/api/partner/auth/logout' },

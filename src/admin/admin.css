@@ -156,6 +156,9 @@
 .admin-login-box form { display:grid; gap:10px; }
 .admin-login-box label { font-size:12px; margin-top:8px; }
 .admin-login-box input { height:46px; font-size:15px; }
+.admin-remember label { display:flex; align-items:center; gap:8px; min-height:28px; font-size:13px; cursor:pointer; }
+.admin-remember input { width:16px; height:16px; accent-color:var(--primary); cursor:pointer; }
+.admin-remember p { padding-inline-start:24px; }
 .admin-login-box form button { height:44px; margin-top:14px; }
 .admin-email-code-row { display:flex; align-items:center; gap:8px; }
 .admin-email-code-row input { min-width:0; flex:1; }
